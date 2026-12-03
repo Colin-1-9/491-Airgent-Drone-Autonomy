@@ -1,0 +1,6 @@
+QLabel {
+    background-color: blue;
+    font-size: 40px;
+    color: green;
+}
+
