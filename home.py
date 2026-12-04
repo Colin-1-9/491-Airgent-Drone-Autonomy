@@ -8,19 +8,22 @@ class MyWidget(QtWidgets.QWidget):
 
 
 
-        self.hello = ["Hallo Welt", "Hei maailma", "Hola Mundo", "Привет мир"]
+        self.hello = ["Hallo Welt", "Hei maailma", "Hola Mundo", "Привет мир"] # Just a variable of a list of strings to choose from when the button is clicked
 
-        self.button = QtWidgets.QPushButton("Click me!")
+        self.button = QtWidgets.QPushButton("Click me!") # Creates a button object with the text "Click me!" on it
         self.text = QtWidgets.QLabel("Hello World",
-                                     alignment=QtCore.Qt.AlignCenter)
+                                     alignment=QtCore.Qt.AlignCenter) # Creates a text object with the text "Hello World" on it and centers it in the window
 
         #self.text.setStyleSheet("font-size: 30px; color: blue;")
 
-        self.layout = QtWidgets.QVBoxLayout(self)
-        self.layout.addWidget(self.text)
-        self.layout.addWidget(self.button)
+        self.layout = QtWidgets.QGridLayout(self) # Grid layout for application. 
+
+        self.layout.addWidget(self.text, 0, 0) # Adds the text object to the grid layout at position (0, 0)
+        self.layout.addWidget(self.button, 0, 1)
 
         self.button.clicked.connect(self.magic)
+
+
 
     @QtCore.Slot()
     def magic(self):
