@@ -11,10 +11,10 @@ class MyWidget(QtWidgets.QWidget):
         self.hello = ["Hallo Welt", "Hei maailma", "Hola Mundo", "Привет мир"] # Just a variable of a list of strings to choose from when the button is clicked
 
         self.button = QtWidgets.QPushButton("Click me!") # Creates a button object with the text "Click me!" on it
-        self.text = QtWidgets.QLabel("Hello World",
+        self.text = QtWidgets.QLabel("Hello World", # Can use <font color='blue'>Hello World</font> to change the color of the text
                                      alignment=QtCore.Qt.AlignCenter) # Creates a text object with the text "Hello World" on it and centers it in the window
 
-        #self.text.setStyleSheet("font-size: 30px; color: blue;")
+        #self.text.setStyleSheet("font-size: 30px; color: blue;") # Can use this to set the style of the text object
 
         self.layout = QtWidgets.QGridLayout(self) # Grid layout for application. 
 
