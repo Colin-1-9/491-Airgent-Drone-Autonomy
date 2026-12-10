@@ -17,7 +17,7 @@ psql "$DATABASE_URL" -c '\dt'               # expect: 13 tables
 git fetch --all
 ```
 
-- In the browser, open the Supabase dashboard for the `airgent` project on the **Table Editor** page.
+- In the browser, signed in to Supabase, open the `airgent` project's **Table Editor**: https://supabase.com/dashboard/project/yciwissgtiwfeuebhmcc/editor
 
 - Open Zed on `~/Desktop/airgent-group` (`zed .`), with `scripts/db_roundtrip.py` and `sql/schema.sql` in tabs.
 - In the browser, signed in to GitHub as **lse2001**, open https://github.com/Colin-1-9/491-Airgent-Drone-Autonomy and the Pull requests tab.
@@ -46,20 +46,51 @@ Screenshot: browser on the repo page with my GitHub avatar visible (top right), 
 
 ## A2. Central database and its host (−1 if missing)
 
-What to show: the database, where it runs, and that it has the team schema.
+What to show: the database, where it is hosted, and that it has the team schema.
 
-```bash
-grep -o '@[^/]*' .env                  # the host only; the password stays hidden
-psql "$DATABASE_URL" -c "SELECT current_database() AS db, current_user AS db_user,
-                           inet_server_addr() AS server_ip, version();"
-psql "$DATABASE_URL" -c '\dt'
-```
+1. **The Supabase dashboard.** Open project `airgent` (ref `yciwissgtiwfeuebhmcc`, region us-east-2, PostgreSQL 17) on the **Table Editor**: https://supabase.com/dashboard/project/yciwissgtiwfeuebhmcc/editor
+   - The left sidebar lists the 13 tables.
+   - Click `flight_session`, then `telemetry_sample`, to show their rows.
 
-Then show the same 13 tables in the Supabase dashboard (Table Editor), signed in to the team's Supabase account.
+2. **The hosted address.** Click **Connect** (top of the project page) → **Session pooler**. It shows:
+   - Host: `aws-0-us-east-2.pooler.supabase.com`
+   - Port: `5432`
+   - User: `postgres.yciwissgtiwfeuebhmcc`
+   - Database: `postgres`
 
-Say: "Our central database is PostgreSQL hosted on Supabase, so it isn't on anyone's laptop. Every team member connects to the same database with the connection string in their `.env` file, which is gitignored so the password never goes into the repo. The 13 tables come from our SDD v1.3 logical database design (Figures 10 and 11). The schema and sample data are `sql/schema.sql` and `sql/seed.sql` in the group repo."
+   The same host is in my `.env`. This command prints only the host part, so the password stays hidden:
 
-Screenshot: the output of the commands, plus the Supabase Table Editor.
+   ```bash
+   grep -o '@[^/]*' .env
+   ```
+
+3. **Connect with psql** using `DATABASE_URL` from `.env`:
+
+   ```bash
+   set -a; source .env; set +a
+   psql "$DATABASE_URL" -c "SELECT current_database(), current_user, inet_server_addr(), version();"
+   psql "$DATABASE_URL" -c '\dt'          # 13 tables
+   ```
+
+Say: "Our central database is PostgreSQL hosted on Supabase, not on anyone's laptop. Every teammate connects to the same database with `DATABASE_URL` in their own `.env` file, which is gitignored, so the password never goes into the repo. The 13 tables come from our SDD v1.3 logical database design, Figures 10 and 11. They were created from `sql/schema.sql` and `sql/seed.sql` in the group repo."
+
+Screenshot: the Supabase Table Editor, plus the terminal output of the commands above.
+
+### How teammates get access
+
+1. **Dashboard access.** Lucas invites them in Supabase: **Organization settings → Team → Invite member**, with the **Developer** role. They can then see the dashboard and copy the Session pooler URI from **Connect**.
+2. **Database password.** Lucas shares it privately, by DM, never in the repo or the group chat. Teammates don't reset it; they just ask.
+3. **Connect.** Each teammate runs:
+
+   ```bash
+   cp .env.example .env               # then put the password into DATABASE_URL
+   .venv/bin/python scripts/db_roundtrip.py
+   ```
+
+   `match: YES` confirms they can save to and read from the shared database.
+4. **Safety.** `.env` is gitignored, so the password is never committed.
+
+Optional: show a row a teammate wrote (the `written_by` column in the round-trip output) as proof that everyone uses the same database.
 
 ---
 
@@ -104,11 +135,16 @@ psql "$DATABASE_URL" -c "SELECT occurred_at, type, command_or_error->>'note' AS 
                     ORDER BY occurred_at DESC LIMIT 3;"
 ```
 
+Then show it in the Supabase dashboard:
+1. Switch to the Table Editor → `flight_event` and click **Refresh**.
+2. Sort by `occurred_at` descending, or filter `type` = `db_roundtrip_demo`.
+3. The new row is at the top, with the same note, "demo for Prof in class".
+
 If the professor wants to type the note: `.venv/bin/python scripts/db_roundtrip.py --note "<their text>"`, then run the query again.
 
 Bigger version (if there is time): run Part B, steps B4 and B5. They import a full simulated race (about 170 rows) with `scripts/import_sim_run.py` and read it back with `sql/queries.sql`.
 
-Screenshot: Zed with `db_roundtrip.py` in the editor and its SAVE / RETRIEVE output in the terminal below, plus the `psql` query.
+Screenshot: Zed with `db_roundtrip.py` in the editor and its SAVE / RETRIEVE output in the terminal below, plus the `psql` query and the new row in the Supabase Table Editor.
 
 ---
 
@@ -117,15 +153,15 @@ Screenshot: Zed with `db_roundtrip.py` in the editor and its SAVE / RETRIEVE out
 | Rubric item | Already in PDF? | Add |
 |---|---|---|
 | A1 GitHub repo + my access | Page 3 shows an older local repo, not the group repo | Group repo page in the browser as lse2001, and the `git remote -v` / `git fetch` output |
-| A2 Central DB + host | Page 4 shows the old local DB | The Supabase host/version query output and the Supabase Table Editor |
+| A2 Central DB + host | Page 4 shows the old local DB | Supabase Table Editor, Connect → Session pooler host, and the psql host/version query |
 | A3 IDE | Pages 1–2 (Zed extensions, .venv) | Optional: Zed window with the terminal panel open |
-| A4 Save + retrieve via code in IDE | Not covered | `db_roundtrip.py` SAVE / RETRIEVE output in Zed's terminal, plus the psql check |
+| A4 Save + retrieve via code in IDE | Not covered | `db_roundtrip.py` SAVE / RETRIEVE output in Zed's terminal, plus the psql check and the new row in the Supabase Table Editor |
 
 ---
 
 # Part B: simulator → database pipeline
 
-The rest of this file runs a simulated drone race with the AI Grand Prix practice simulator (Elodin physics plus Betaflight SITL), then loads the flight into the `airgent` database.
+The rest of this file runs a simulated drone race with the AI Grand Prix practice simulator (Elodin physics plus Betaflight SITL), then loads the flight into the team's Supabase database.
 
 With one terminal: stop the sim with Ctrl-C after the `[RACE]` line, run step B3, then `cd ~/Desktop/airgent-group` and continue with B4 and B5.
 
@@ -213,7 +249,7 @@ What to point out:
 
 ---
 
-## B4. Import the run into the airgent database
+## B4. Import the run into the Supabase database
 
 **Terminal 2**:
 
@@ -236,6 +272,7 @@ How the import works:
   - telemetry at 10 Hz
   - events: takeoff, each gate pass, race complete
   - gate observations
+- The rows go to the shared Supabase database (`DATABASE_URL` in `.env`). Refresh `flight_session` in the Supabase Table Editor and the new session appears there.
 
 ---
 
@@ -325,9 +362,9 @@ brew install --cask dbeaver-community
 ```
 
 Paste the `DATABASE_URL` from `.env` as the connection URL, or enter the parts from Supabase → **Connect** → **Session pooler**:
-- Host: `aws-0-<region>.pooler.supabase.com`
+- Host: `aws-0-us-east-2.pooler.supabase.com`
 - Port: `5432`
-- User: `postgres.<project-ref>`
+- User: `postgres.yciwissgtiwfeuebhmcc`
 - Password: the team's database password
 - Database: **`postgres`**
 - SSL: required
@@ -336,8 +373,7 @@ The sim rows have "(SIM)" in the drone or course name.
 
 ## Troubleshooting: "the database is empty after a run"
 
-- **Wrong database.** Check that `DATABASE_URL` is set in this terminal (`echo ${DATABASE_URL%%:*}` prints `postgresql`). If it is empty, run `set -a; source .env; set +a`. A teammate's own local Postgres is a different, separate database.
-- **"connection refused" or "network unreachable".** Use the **Session pooler** URI from Supabase, not the direct connection, which is IPv6-only on the free plan.
+- **Wrong database.** Check that `DATABASE_URL` is set in this terminal (`echo ${DATABASE_URL%%:*}` prints `postgresql`). If it is empty, run `set -a; source .env; set +a`.- **"connection refused" or "network unreachable".** Use the **Session pooler** URI from Supabase, not the direct connection, which is IPv6-only on the free plan.
 - **The run was not imported.** The simulator does not write to Postgres by itself. A race shows up only after step B3 (export) and step B4 (`import_sim_run.py`).
 - **The GUI was not refreshed.** If the app was open before the import, refresh or reconnect.
 - **The `elodin` commands are not found.** Run `source ~/.cargo/env` in that terminal.
