@@ -5,33 +5,36 @@ Zed's built-in terminal (View > Terminal, or ctrl-`):
 
     .venv/bin/python scripts/db_roundtrip.py
     .venv/bin/python scripts/db_roundtrip.py --note "demo for Prof"
-    .venv/bin/python scripts/db_roundtrip.py --dsn "postgresql://user:pass@host:5432/airgent"
+    .venv/bin/python scripts/db_roundtrip.py --dsn "postgresql:///airgent"   # force the local DB
 
 It picks the most recent flight session and adds one flight_event of type
 'db_roundtrip_demo' to it (tagged mock_data). Then it opens a NEW connection,
 reads that row back by its id, and prints it. Finally it lists the last few
 demo rows so you can see earlier runs are still there.
 
-The DSN defaults to $AIRGENT_DSN, or "dbname=airgent" (the local database).
+The DSN defaults to DATABASE_URL (from the environment or the repo's .env file),
+which points at the team's shared Supabase database. Without it, the script
+falls back to "dbname=airgent", the local database. See scripts/airgent_db.py.
 The script only inserts. It never updates or deletes.
 """
 
 import argparse
 import getpass
 import json
-import os
 import socket
 from datetime import datetime, timezone
 
 import psycopg
 from psycopg.types.json import Jsonb
 
+from airgent_db import default_dsn, redact
+
 EVENT_TYPE = "db_roundtrip_demo"
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dsn", default=os.environ.get("AIRGENT_DSN", "dbname=airgent"))
+    ap.add_argument("--dsn", default=default_dsn())
     ap.add_argument("--note", default="hello from the IDE")
     args = ap.parse_args()
 
@@ -42,6 +45,8 @@ def main():
         "host": socket.gethostname(),
         "client_time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+
+    print(f"DSN: {redact(args.dsn)}")
 
     # ---- SAVE -------------------------------------------------------------
     with psycopg.connect(args.dsn) as conn, conn.cursor() as cur:

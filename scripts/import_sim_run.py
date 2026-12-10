@@ -4,7 +4,10 @@ The run is first exported to CSV with:
     elodin-db export betaflight_db000 --format csv --flatten --join -o dbs/betaflight_db000-csv
 
 Usage:
-    .venv/bin/python scripts/import_sim_run.py sim/ai-grand-prix/dbs/betaflight_db000-csv [--hz 10] [--dsn dbname=airgent]
+    .venv/bin/python scripts/import_sim_run.py sim/ai-grand-prix/dbs/betaflight_db000-csv [--hz 10] [--dsn DSN]
+
+The DSN defaults to DATABASE_URL from the environment or .env (the shared Supabase
+database), falling back to "dbname=airgent" locally. See scripts/airgent_db.py.
 
 Every row written is mock data from the simulator. It is tagged so it can be told
 apart from real flights:
@@ -25,6 +28,8 @@ from pathlib import Path
 
 import psycopg
 from psycopg.types.json import Jsonb
+
+from airgent_db import default_dsn, redact
 
 DRONE_NAME = "AI-GP Sim Quad (SIM)"
 CONTROLLER = "Betaflight SITL (Elodin sim)"
@@ -89,7 +94,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("export_dir", type=Path)
     ap.add_argument("--hz", type=float, default=10.0, help="telemetry sample rate to keep (sim runs at 1000 Hz)")
-    ap.add_argument("--dsn", default="dbname=airgent")
+    ap.add_argument("--dsn", default=default_dsn())
     ap.add_argument("--started-at", help="ISO time for the session start (default: export folder mtime minus run length)")
     args = ap.parse_args()
 
@@ -128,6 +133,7 @@ def main():
     home = [float(rows[0][f"world_pos_{a}"]) for a in "xyz"]
     counts = {}
 
+    print(f"Importing into {redact(args.dsn)}")
     with psycopg.connect(args.dsn) as conn, conn.cursor() as cur:
         drone_id, new = get_or_create(
             cur, "SELECT drone_id FROM drone WHERE name = %s", (DRONE_NAME,),

@@ -8,12 +8,16 @@ Run every command in **Zed's built-in terminal** (View → Terminal, or Ctrl + b
 
 ## Before class (5 min)
 
+The team database is hosted on **Supabase** (managed PostgreSQL). Its connection string is in `.env`, which is gitignored. Load it into each new terminal once:
+
 ```bash
 cd ~/Desktop/airgent-group
-brew services list | grep postgres     # expect: postgresql@17 started
-psql -d airgent -c '\dt'               # expect: 13 tables
+set -a; source .env; set +a            # exports DATABASE_URL for psql
+psql "$DATABASE_URL" -c '\dt'               # expect: 13 tables
 git fetch --all
 ```
+
+- In the browser, open the Supabase dashboard for the `airgent` project on the **Table Editor** page.
 
 - Open Zed on `~/Desktop/airgent-group` (`zed .`), with `scripts/db_roundtrip.py` and `sql/schema.sql` in tabs.
 - In the browser, signed in to GitHub as **lse2001**, open https://github.com/Colin-1-9/491-Airgent-Drone-Autonomy and the Pull requests tab.
@@ -45,16 +49,17 @@ Screenshot: browser on the repo page with my GitHub avatar visible (top right), 
 What to show: the database, where it runs, and that it has the team schema.
 
 ```bash
-psql -d airgent -c "SELECT current_database() AS db, current_user AS db_user,
-                           coalesce(inet_server_addr()::text, 'localhost') AS host,
-                           inet_server_port() AS port, version();"
-brew services list | grep postgres
-psql -d airgent -c '\dt'
+grep -o '@[^/]*' .env                  # the host only; the password stays hidden
+psql "$DATABASE_URL" -c "SELECT current_database() AS db, current_user AS db_user,
+                           inet_server_addr() AS server_ip, version();"
+psql "$DATABASE_URL" -c '\dt'
 ```
 
-Say: "Host is PostgreSQL 17 (Homebrew) on localhost:5432, database `airgent`. The 13 tables come from our SDD v1.3 logical database design (Figures 10 and 11). The schema and sample data are `sql/schema.sql` and `sql/seed.sql` in the group repo, so any teammate can rebuild the identical database from the same files. Our scripts take a connection string (`--dsn` or `AIRGENT_DSN`), so pointing everyone at a hosted server is a one-line change if you want one live shared database, for example on Supabase."
+Then show the same 13 tables in the Supabase dashboard (Table Editor), signed in to the team's Supabase account.
 
-Screenshot: the output of the three commands.
+Say: "Our central database is PostgreSQL hosted on Supabase, so it isn't on anyone's laptop. Every team member connects to the same database with the connection string in their `.env` file, which is gitignored so the password never goes into the repo. The 13 tables come from our SDD v1.3 logical database design (Figures 10 and 11). The schema and sample data are `sql/schema.sql` and `sql/seed.sql` in the group repo."
+
+Screenshot: the output of the commands, plus the Supabase Table Editor.
 
 ---
 
@@ -85,7 +90,8 @@ This is the item worth the most points. Run it in Zed's terminal, with `scripts/
 ```
 
 What the output shows:
-- **Connected to** `airgent` on localhost:5432.
+- **DSN**: the Supabase pooler host, with the password masked as `****`.
+- **Connected to** database `postgres` on the Supabase server.
 - **SAVE**: an `INSERT INTO flight_event ... RETURNING event_id`, with the new id.
 - **RETRIEVE (new connection)**: a `SELECT` by that id returns the same row, `match: YES`.
 - **All demo rows**: earlier runs are still stored, so the data persists.
@@ -93,7 +99,7 @@ What the output shows:
 Then prove it is really in the database, from outside Python:
 
 ```bash
-psql -d airgent -c "SELECT occurred_at, type, command_or_error->>'note' AS note
+psql "$DATABASE_URL" -c "SELECT occurred_at, type, command_or_error->>'note' AS note
                     FROM flight_event WHERE type = 'db_roundtrip_demo'
                     ORDER BY occurred_at DESC LIMIT 3;"
 ```
@@ -111,7 +117,7 @@ Screenshot: Zed with `db_roundtrip.py` in the editor and its SAVE / RETRIEVE out
 | Rubric item | Already in PDF? | Add |
 |---|---|---|
 | A1 GitHub repo + my access | Page 3 shows an older local repo, not the group repo | Group repo page in the browser as lse2001, and the `git remote -v` / `git fetch` output |
-| A2 Central DB + host | Page 4 shows the DB and query results | The host/port/version query and `brew services` output |
+| A2 Central DB + host | Page 4 shows the old local DB | The Supabase host/version query output and the Supabase Table Editor |
 | A3 IDE | Pages 1–2 (Zed extensions, .venv) | Optional: Zed window with the terminal panel open |
 | A4 Save + retrieve via code in IDE | Not covered | `db_roundtrip.py` SAVE / RETRIEVE output in Zed's terminal, plus the psql check |
 
@@ -131,7 +137,8 @@ With one terminal: stop the sim with Ctrl-C after the `[RACE]` line, run step B3
 cd ~/Desktop/airgent-group
 source ~/.cargo/env          # puts elodin and elodin-db on PATH
 elodin --version             # expect: elodin 0.17.3
-psql -d airgent -c '\dt'     # expect: 13 tables
+set -a; source .env; set +a  # DATABASE_URL for psql
+psql "$DATABASE_URL" -c '\dt'     # expect: 13 tables
 ```
 
 ---
@@ -140,8 +147,8 @@ psql -d airgent -c '\dt'     # expect: 13 tables
 
 ```bash
 cd ~/Desktop/airgent-group
-psql -d airgent -c '\dt'
-psql -d airgent -f sql/queries.sql
+psql "$DATABASE_URL" -c '\dt'
+psql "$DATABASE_URL" -f sql/queries.sql
 ```
 
 What to point out:
@@ -235,7 +242,7 @@ How the import works:
 ## B5. Show the new data
 
 ```bash
-psql -d airgent -f sql/queries.sql
+psql "$DATABASE_URL" -f sql/queries.sql
 ```
 
 What to point out:
@@ -247,20 +254,20 @@ What to point out:
 Optional extra queries:
 
 ```bash
-psql -d airgent -c "SELECT s.session_id, s.status, s.started_at, count(t.*) AS samples
+psql "$DATABASE_URL" -c "SELECT s.session_id, s.status, s.started_at, count(t.*) AS samples
                     FROM flight_session s JOIN drone d USING (drone_id)
                     LEFT JOIN telemetry_sample t USING (session_id)
                     WHERE d.name LIKE '%(SIM)%' GROUP BY 1,2,3 ORDER BY 3;"
 ```
 
 ```bash
-psql -d airgent -c "SELECT observed_at, position, attitude, velocity
+psql "$DATABASE_URL" -c "SELECT observed_at, position, attitude, velocity
                     FROM telemetry_sample WHERE frame = 'ENU'
                     ORDER BY observed_at DESC LIMIT 10;"
 ```
 
 ```bash
-psql -d airgent -c "SELECT command_or_error->>'lap_time_s' AS lap_time_s,
+psql "$DATABASE_URL" -c "SELECT command_or_error->>'lap_time_s' AS lap_time_s,
                            command_or_error->'pass_times_s' AS pass_times
                     FROM flight_event WHERE type = 'race_complete';"
 ```
@@ -269,14 +276,15 @@ psql -d airgent -c "SELECT command_or_error->>'lap_time_s' AS lap_time_s,
 
 ## Viewing the database
 
-The database is named `airgent`. It runs locally under Homebrew PostgreSQL 17.
+The team database is the `airgent` project on Supabase (PostgreSQL 17). Inside Supabase the database itself is called `postgres`; the tables are in its `public` schema. The quickest way to browse it is the Supabase dashboard: **Table Editor** to browse rows, **SQL Editor** to run queries.
 
 **In Terminal**
 
 Open a shell:
 
 ```bash
-psql -d airgent
+set -a; source .env; set +a
+psql "$DATABASE_URL"
 ```
 
 Useful commands inside the shell:
@@ -293,7 +301,7 @@ Useful commands inside the shell:
 This one-liner lists every session with its drone name:
 
 ```bash
-psql -d airgent -c "SELECT d.name, s.started_at, s.status FROM flight_session s JOIN drone d USING (drone_id) ORDER BY s.started_at;"
+psql "$DATABASE_URL" -c "SELECT d.name, s.started_at, s.status FROM flight_session s JOIN drone d USING (drone_id) ORDER BY s.started_at;"
 ```
 
 **In a GUI**
@@ -316,18 +324,20 @@ brew install --cask pgadmin4
 brew install --cask dbeaver-community
 ```
 
-Connect with these settings:
-- Host: `127.0.0.1`
+Paste the `DATABASE_URL` from `.env` as the connection URL, or enter the parts from Supabase → **Connect** → **Session pooler**:
+- Host: `aws-0-<region>.pooler.supabase.com`
 - Port: `5432`
-- User: `lucas`
-- Password: leave blank
-- Database: **`airgent`**
+- User: `postgres.<project-ref>`
+- Password: the team's database password
+- Database: **`postgres`**
+- SSL: required
 
 The sim rows have "(SIM)" in the drone or course name.
 
 ## Troubleshooting: "the database is empty after a run"
 
-- **Wrong database.** The server also has a default database called `postgres`, and it is empty. Plain `psql`, or a GUI with no database set, may open that one. Always use `-d airgent`, or set Database = `airgent` in the GUI.
+- **Wrong database.** Check that `DATABASE_URL` is set in this terminal (`echo ${DATABASE_URL%%:*}` prints `postgresql`). If it is empty, run `set -a; source .env; set +a`. A teammate's own local Postgres is a different, separate database.
+- **"connection refused" or "network unreachable".** Use the **Session pooler** URI from Supabase, not the direct connection, which is IPv6-only on the free plan.
 - **The run was not imported.** The simulator does not write to Postgres by itself. A race shows up only after step B3 (export) and step B4 (`import_sim_run.py`).
 - **The GUI was not refreshed.** If the app was open before the import, refresh or reconnect.
 - **The `elodin` commands are not found.** Run `source ~/.cargo/env` in that terminal.

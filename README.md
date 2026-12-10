@@ -13,8 +13,11 @@ QT Pyside6 Tutorials: https://doc.qt.io/qtforpython-6/tutorials/index.html#pysid
 | `sql/queries.sql` | Example queries: sessions, telemetry summary, events, gates vs. observed, mission results |
 | `scripts/import_sim_run.py` | Imports one exported AI Grand Prix sim run into the database (insert only, tagged as mock data) |
 | `scripts/db_roundtrip.py` | Saves a `flight_event` row from Python, then reads it back on a new connection |
+| `scripts/airgent_db.py` | Shared connection settings: reads `DATABASE_URL` from `.env`, else uses the local `airgent` DB |
+| `.env.example` | Template for `.env` (gitignored), which holds the Supabase connection string |
 | `sim/ai-grand-prix/` | Elodin AI Grand Prix practice simulator. Not committed (gitignored); set it up locally as below. |
 | `DEMO.md` | Step-by-step demo: dev setup rubric items, then the full sim → database pipeline |
+| `VIDEO_DEMO.md` | Script for the 3–5 minute sim → database video |
 | `postgres-language-server.jsonc` | Connection settings for the Postgres Language Server extension in Zed |
 
 ## Setup
@@ -27,17 +30,33 @@ source .venv/bin/activate
 pip install PySide6 pymavlink matplotlib "psycopg[binary]"
 ```
 
-### 2. Database (PostgreSQL 17)
+### 2. Database (shared, on Supabase)
+
+The team database is PostgreSQL hosted on [Supabase](https://supabase.com), project `airgent`. Everyone uses the same database, so there is nothing to install or load.
+
+1. Ask Lucas to invite you to the Supabase project (or for the database password).
+2. Create your `.env` from the template and fill in the password:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   The URI is in the Supabase dashboard under **Connect** → **Session pooler**. Use the session pooler, not the direct connection, which is IPv6-only. `.env` is gitignored: never commit it or paste the password anywhere.
+3. You need a `psql` client: `brew install libpq && brew link --force libpq` (or full `postgresql@17`).
+
+The Python scripts read `DATABASE_URL` from `.env` automatically (see `scripts/airgent_db.py`). For `psql`, load it into the terminal first:
 
 ```bash
-brew install postgresql@17 && brew services start postgresql@17
-createdb airgent
-psql -d airgent -f sql/schema.sql
-psql -d airgent -f sql/seed.sql
-psql -d airgent -f sql/queries.sql
+set -a; source .env; set +a
+psql "$DATABASE_URL" -c '\dt'                  # expect 13 tables
+psql "$DATABASE_URL" -f sql/queries.sql
 ```
 
-The scripts connect with `dbname=airgent` by default. To use another server, pass `--dsn "postgresql://user:pass@host:5432/airgent"` or set `AIRGENT_DSN`.
+You can also browse and query the data in the Supabase dashboard (Table Editor, SQL Editor).
+
+`sql/schema.sql` drops and recreates every table, so only run it to rebuild the database on purpose (it deletes everyone's data). To rebuild: `psql "$DATABASE_URL" -f sql/schema.sql -f sql/seed.sql`.
+
+**Local database instead:** without `DATABASE_URL`, the scripts fall back to a local database named `airgent` (`createdb airgent`, then load `sql/schema.sql` and `sql/seed.sql`). You can also pass `--dsn` to any script.
 
 Check that saving and reading work:
 
