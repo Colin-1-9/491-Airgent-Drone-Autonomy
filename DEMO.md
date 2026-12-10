@@ -1,17 +1,134 @@
-# Airgent demo: AI Grand Prix sim → airgent database
+# Airgent: Setup Dev Environment demo (CECS 491A)
 
-This demo runs a simulated drone race with the AI Grand Prix practice simulator, then loads the flight into the `airgent` PostgreSQL database. The simulator is Elodin physics plus Betaflight SITL.
+Part A follows the rubric for "Submission 1: Environment setup – individual", in the same order. Each item lists what to show, the exact commands and the screenshot to put in the proof PDF. Part B is the full simulator → database pipeline, if there is time or the professor asks for more.
 
-Every command starts from the project folder, `~/Desktop/airgentv1`.
-
-The demo is written for two terminals, but one terminal works too. With two, the sim stays open in Terminal 1 and the database work happens in Terminal 2. With one, stop the sim with Ctrl-C after the `[RACE]` line, run step 3, then `cd ~/Desktop/airgentv1` and continue with steps 4 and 5.
+Run every command in **Zed's built-in terminal** (View → Terminal, or Ctrl + backtick), from the project folder `~/Desktop/airgent-group`. That way the "using the code in the IDE" part is clearly in the IDE.
 
 ---
 
-## 0. One-time check (before class)
+## Before class (5 min)
 
 ```bash
-cd ~/Desktop/airgentv1
+cd ~/Desktop/airgent-group
+brew services list | grep postgres     # expect: postgresql@17 started
+psql -d airgent -c '\dt'               # expect: 13 tables
+git fetch --all
+```
+
+- Open Zed on `~/Desktop/airgent-group` (`zed .`), with `scripts/db_roundtrip.py` and `sql/schema.sql` in tabs.
+- In the browser, signed in to GitHub as **lse2001**, open https://github.com/Colin-1-9/491-Airgent-Drone-Autonomy and the Pull requests tab.
+
+---
+
+## A1. GitHub repository for the team project, and my access (−1 if missing)
+
+What to show:
+1. The group repo in the browser, signed in as `lse2001`: https://github.com/Colin-1-9/491-Airgent-Drone-Autonomy
+2. My own contribution: the `simulator` branch / PR #1 with the sim importer and SQL files.
+3. Access from my machine: the clone, its remote, and a successful fetch.
+
+```bash
+git branch --show-current          # lucas
+git remote -v
+git fetch --all && git branch -a
+git log --oneline -5 --all --author="$(git config user.name)"
+```
+
+Say: "This is our team repo, cloned on my machine. I work on my own branch, `lucas`, which is based on `simulator`. My sim importer and schema files were merged in PR #1."
+
+Screenshot: browser on the repo page with my GitHub avatar visible (top right), plus the terminal output above.
+
+---
+
+## A2. Central database and its host (−1 if missing)
+
+What to show: the database, where it runs, and that it has the team schema.
+
+```bash
+psql -d airgent -c "SELECT current_database() AS db, current_user AS db_user,
+                           coalesce(inet_server_addr()::text, 'localhost') AS host,
+                           inet_server_port() AS port, version();"
+brew services list | grep postgres
+psql -d airgent -c '\dt'
+```
+
+Say: "Host is PostgreSQL 17 (Homebrew) on localhost:5432, database `airgent`. The 13 tables come from our SDD v1.3 logical database design (Figures 10 and 11). The schema and sample data are `sql/schema.sql` and `sql/seed.sql` in the group repo, so any teammate can rebuild the identical database from the same files. Our scripts take a connection string (`--dsn` or `AIRGENT_DSN`), so pointing everyone at a hosted server is a one-line change if you want one live shared database, for example on Supabase."
+
+Screenshot: the output of the three commands.
+
+---
+
+## A3. IDE on my computer (−1 if not)
+
+What to show in Zed:
+1. The project tree for `airgent-group` (scripts/, sql/, sim/).
+2. Extensions → Installed: **Postgres Language Server** and **SQL**.
+3. `sql/schema.sql` open with SQL highlighting.
+4. The built-in terminal panel open at the bottom, with `.venv` active:
+
+```bash
+source .venv/bin/activate
+python --version
+pip list | grep -i -E "psycopg|pymavlink|matplotlib"
+```
+
+Screenshot: Zed with the file tree, an open file and the terminal panel all in one window.
+
+---
+
+## A4. Save and retrieve data to and from the database using code in the IDE (−2 if cannot)
+
+This is the item worth the most points. Run it in Zed's terminal, with `scripts/db_roundtrip.py` open in the editor above it.
+
+```bash
+.venv/bin/python scripts/db_roundtrip.py --note "demo for Prof in class"
+```
+
+What the output shows:
+- **Connected to** `airgent` on localhost:5432.
+- **SAVE**: an `INSERT INTO flight_event ... RETURNING event_id`, with the new id.
+- **RETRIEVE (new connection)**: a `SELECT` by that id returns the same row, `match: YES`.
+- **All demo rows**: earlier runs are still stored, so the data persists.
+
+Then prove it is really in the database, from outside Python:
+
+```bash
+psql -d airgent -c "SELECT occurred_at, type, command_or_error->>'note' AS note
+                    FROM flight_event WHERE type = 'db_roundtrip_demo'
+                    ORDER BY occurred_at DESC LIMIT 3;"
+```
+
+If the professor wants to type the note: `.venv/bin/python scripts/db_roundtrip.py --note "<their text>"`, then run the query again.
+
+Bigger version (if there is time): run Part B, steps B4 and B5. They import a full simulated race (about 170 rows) with `scripts/import_sim_run.py` and read it back with `sql/queries.sql`.
+
+Screenshot: Zed with `db_roundtrip.py` in the editor and its SAVE / RETRIEVE output in the terminal below, plus the `psql` query.
+
+---
+
+## Screenshots needed in the proof PDF
+
+| Rubric item | Already in PDF? | Add |
+|---|---|---|
+| A1 GitHub repo + my access | Page 3 shows an older local repo, not the group repo | Group repo page in the browser as lse2001, and the `git remote -v` / `git fetch` output |
+| A2 Central DB + host | Page 4 shows the DB and query results | The host/port/version query and `brew services` output |
+| A3 IDE | Pages 1–2 (Zed extensions, .venv) | Optional: Zed window with the terminal panel open |
+| A4 Save + retrieve via code in IDE | Not covered | `db_roundtrip.py` SAVE / RETRIEVE output in Zed's terminal, plus the psql check |
+
+---
+
+# Part B: simulator → database pipeline
+
+The rest of this file runs a simulated drone race with the AI Grand Prix practice simulator (Elodin physics plus Betaflight SITL), then loads the flight into the `airgent` database.
+
+With one terminal: stop the sim with Ctrl-C after the `[RACE]` line, run step B3, then `cd ~/Desktop/airgent-group` and continue with B4 and B5.
+
+---
+
+## B0. One-time check (before class)
+
+```bash
+cd ~/Desktop/airgent-group
 source ~/.cargo/env          # puts elodin and elodin-db on PATH
 elodin --version             # expect: elodin 0.17.3
 psql -d airgent -c '\dt'     # expect: 13 tables
@@ -19,10 +136,10 @@ psql -d airgent -c '\dt'     # expect: 13 tables
 
 ---
 
-## 1. Show the database schema and the current data
+## B1. Show the database schema and the current data
 
 ```bash
-cd ~/Desktop/airgentv1
+cd ~/Desktop/airgent-group
 psql -d airgent -c '\dt'
 psql -d airgent -f sql/queries.sql
 ```
@@ -34,12 +151,12 @@ What to point out:
 
 ---
 
-## 2. Run a race in the simulator
+## B2. Run a race in the simulator
 
 **Terminal 1**:
 
 ```bash
-cd ~/Desktop/airgentv1/sim/ai-grand-prix
+cd ~/Desktop/airgent-group/sim/ai-grand-prix
 source .venv/bin/activate
 source ~/.cargo/env
 elodin editor sim/main.py
@@ -67,7 +184,7 @@ The newest folder is your run. The commands below assume it is `betaflight_db001
 
 ---
 
-## 3. Export the run to CSV
+## B3. Export the run to CSV
 
 Still in `sim/ai-grand-prix`:
 
@@ -89,12 +206,12 @@ What to point out:
 
 ---
 
-## 4. Import the run into the airgent database
+## B4. Import the run into the airgent database
 
 **Terminal 2**:
 
 ```bash
-cd ~/Desktop/airgentv1
+cd ~/Desktop/airgent-group
 .venv/bin/python scripts/import_sim_run.py sim/ai-grand-prix/dbs/betaflight_db001-csv
 ```
 
@@ -115,7 +232,7 @@ How the import works:
 
 ---
 
-## 5. Show the new data
+## B5. Show the new data
 
 ```bash
 psql -d airgent -f sql/queries.sql
@@ -211,7 +328,7 @@ The sim rows have "(SIM)" in the drone or course name.
 ## Troubleshooting: "the database is empty after a run"
 
 - **Wrong database.** The server also has a default database called `postgres`, and it is empty. Plain `psql`, or a GUI with no database set, may open that one. Always use `-d airgent`, or set Database = `airgent` in the GUI.
-- **The run was not imported.** The simulator does not write to Postgres by itself. A race shows up only after step 3 (export) and step 4 (`import_sim_run.py`).
+- **The run was not imported.** The simulator does not write to Postgres by itself. A race shows up only after step B3 (export) and step B4 (`import_sim_run.py`).
 - **The GUI was not refreshed.** If the app was open before the import, refresh or reconnect.
 - **The `elodin` commands are not found.** Run `source ~/.cargo/env` in that terminal.
 
