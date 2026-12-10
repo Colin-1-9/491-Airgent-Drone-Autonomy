@@ -1,5 +1,7 @@
 import sys
 import random
+from pathlib import Path
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6 import QtCore, QtWidgets, QtGui
 
 
@@ -9,7 +11,8 @@ class HomeWidget(QtWidgets.QWidget):
 
 
         tabs = QtWidgets.QTabWidget() # Creates a tab widget object
-
+        
+        
         self.hello = ["Hallo Welt", "Hei maailma", "Hola Mundo", "Привет мир"] # Just a variable of a list of strings to choose from when the button is clicked
 
         self.button = QtWidgets.QPushButton("Click me!") # Creates a button object with the text "Click me!" on it
@@ -72,9 +75,23 @@ class HomeWidget(QtWidgets.QWidget):
     def magic(self):
         self.text.setText(random.choice(self.hello))
 
+
+
+def addCustomFont(path, familyName): # Path to the font file and the custom name for the font
+    font_id = QFontDatabase.addApplicationFont(path)
+
+    if font_id != -1:
+        font_families = QFontDatabase.applicationFontFamilies(font_id)
+        actual_family_name = font_families[0]
+        QFont.insertSubstitution(familyName, actual_family_name)
+        return True
+    return False
+
 if __name__ == "__main__":
     app = QtWidgets.QApplication([])
-    
+
+    addCustomFont("Fonts/HeavyData/HeavyDataNerdFont-Regular.ttf", "HeavyData") # Adds the font to the application font database and sets the family name to "HeavyData"
+
     with open("style.qss", "r") as f:    
         _style = f.read()
         app.setStyleSheet(_style)

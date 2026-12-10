@@ -20,19 +20,28 @@ QLabel[type="basicText"] {
 }
 
 
-QTabWidget::pane {
+QTabWidget::pane { /* The tab frame */
     border: 1px solid rgb(50, 50, 50);
     background-color: rgb(50, 50, 50);
 }
 
-QTabBar::tab {
-    background-color: rgb(50, 50, 50);
-    color: white;
+QTabBar::tab { /* The tab itself */
+    background-color: greenyellow;
+    color: black;
     padding: 10px;
+    width: 100px;
+    height: 30px;
     font-size: 20px;
+    font-weight: bold;
+    font-family: HeavyData, sans-serif;
+    margin: 12px;
 }
-QTabBar::tab:selected {
-    background-color: rgb(70, 70, 70);
-    color: blue;
+QTabBar::tab:selected { /* The selected tab */
+    background-color: lightBlue;
+    color: black;
+}
+
+QTabWidget::tab-bar {
+    alignment: center; /* Align the tabs to the center */
 }
 
