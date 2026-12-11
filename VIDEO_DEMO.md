@@ -21,8 +21,7 @@ zed .
 In Zed's terminal:
 
 ```bash
-set -a; source .env; set +a            # DATABASE_URL = the team's Supabase database
-psql "$DATABASE_URL" -c '\dt'                # expect 13 tables
+scripts/db.sh -c '\dt'                # team DB on Supabase; expect 13 tables
 source ~/.cargo/env                     # puts elodin and elodin-db on PATH
 source .venv/bin/activate
 ls -d sim/ai-grand-prix/betaflight_db*  # the next run gets the next number
@@ -47,8 +46,8 @@ No commands. Show `scripts/import_sim_run.py` in Zed and scroll slowly through i
 ## 2. Show the database before the run (about 20 s)
 
 ```bash
-psql "$DATABASE_URL" -c '\dt'
-psql "$DATABASE_URL" -c "SELECT d.name AS drone, s.mode, s.status, s.started_at
+scripts/db.sh -c '\dt'
+scripts/db.sh -c "SELECT d.name AS drone, s.mode, s.status, s.started_at
                     FROM flight_session s JOIN drone d USING (drone_id)
                     ORDER BY s.started_at;"
 ```
@@ -109,7 +108,7 @@ Expected output: the race result and the rows added, about 1 flight session, 151
 ## 6. Show the new data (about 40 s)
 
 ```bash
-psql "$DATABASE_URL" -f sql/queries.sql
+scripts/db.sh -f sql/queries.sql
 ```
 
 Scroll to point at each section as you talk.
