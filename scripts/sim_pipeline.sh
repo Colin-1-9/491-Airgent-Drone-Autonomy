@@ -6,7 +6,7 @@
 #   4. import it into the team database with scripts/import_sim_run.py
 #   5. show the database after the run, and the new session
 #
-#   scripts/sim_pipeline.sh              # 3D editor window; close it after the [RACE] line
+#   scripts/sim_pipeline.sh              # 3D editor window; closes by itself after the [RACE] line
 #   scripts/sim_pipeline.sh --headless   # no window; stops by itself after the race
 #   scripts/sim_pipeline.sh --skip-race  # don't fly: export + import the newest existing run
 #
@@ -27,8 +27,59 @@ esac
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 newest_run() { (cd "$SIM" && ls -d betaflight_db[0-9][0-9][0-9] 2>/dev/null | sort | tail -1); }
-SIM_PROCS='elodin render-server|ai-grand-prix/sim/main.py|sim/main.py run|betaflight_SITL'
+SIM_PROCS='elodin (editor|run) sim/main.py|elodin render-server|sim/main.py|betaflight_SITL'
 sim_pids() { pgrep -f "$SIM_PROCS" 2>/dev/null | sort || true; }
+
+# --- simulator process handling -------------------------------------------
+# The sim runs in its own process group; on the way out we stop that group and
+# every sim process that was not already running before this script started.
+SIM_PID=""; TAIL_PID=""; LOG=""; PIDS_BEFORE=""; INTS=0
+new_sim_pids() { comm -13 <(printf '%s\n' "$PIDS_BEFORE") <(sim_pids) | grep . || true; }
+sim_alive() {
+    if [[ -n "$SIM_PID" ]] && kill -0 -- "-$SIM_PID" 2>/dev/null; then return 0; fi
+    [[ -n "$(new_sim_pids)" ]]
+}
+stop_sim() {
+    local pids i
+    if [[ -n "$SIM_PID" ]]; then kill -INT -- "-$SIM_PID" 2>/dev/null || true; fi
+    pids="$(new_sim_pids)"
+    if [[ -n "$pids" ]]; then kill -INT $pids 2>/dev/null || true; fi
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        sim_alive || break
+        sleep 0.5 || true
+    done
+    if sim_alive; then
+        echo "Simulator did not stop within 5 s; killing what is left."
+        if [[ -n "$SIM_PID" ]]; then kill -9 -- "-$SIM_PID" 2>/dev/null || true; fi
+        pids="$(new_sim_pids)"
+        if [[ -n "$pids" ]]; then kill -9 $pids 2>/dev/null || true; fi
+    fi
+    if [[ -n "$SIM_PID" ]]; then wait "$SIM_PID" 2>/dev/null || true; fi
+    SIM_PID=""
+}
+stop_tail() {
+    if [[ -n "$TAIL_PID" ]]; then
+        sleep 0.3 || true
+        kill "$TAIL_PID" 2>/dev/null || true; wait "$TAIL_PID" 2>/dev/null || true
+        TAIL_PID=""
+    fi
+}
+cleanup() {
+    trap - INT
+    if [[ -n "$SIM_PID" || -n "$(new_sim_pids)" ]]; then stop_sim; fi
+    stop_tail
+    if [[ -n "$LOG" ]]; then rm -f "$LOG"; fi
+}
+on_int() {
+    INTS=$((INTS + 1))
+    if (( INTS >= 2 )); then
+        echo; echo "Second Ctrl-C: stopping the simulator and quitting."
+        cleanup; exit 130
+    fi
+    echo; echo "Ctrl-C: stopping the simulator (press Ctrl-C again to quit immediately)..."
+}
+trap cleanup EXIT
+trap 'cleanup; exit 143' TERM HUP
 
 [[ -d "$SIM" ]] || { echo "Simulator not found at $SIM (see README, step 3)." >&2; exit 1; }
 [[ -f "$HOME/.cargo/env" ]] && source "$HOME/.cargo/env"
@@ -47,39 +98,54 @@ if [[ "$MODE" != "skip" ]]; then
         echo "Stop it, then run this again:  pkill -f 'elodin render-server'; pkill -f 'sim/main.py'; pkill -f betaflight_SITL" >&2
         exit 1
     fi
-    pids_before="$(sim_pids)"
-    log="$(mktemp -t airgent-race.XXXXXX)"
+    if [[ "$MODE" == "editor" ]]; then
+        grace=5
+        echo "The 3D editor opens. It closes by itself about 5 s after the [RACE] line."
+    else
+        grace=2
+    fi
+    echo "(Ctrl-C once stops the race early; twice quits.)"
+    PIDS_BEFORE="$(sim_pids)"
+    LOG="$(mktemp -t airgent-race.XXXXXX)"
+    tail -n +1 -f "$LOG" &
+    TAIL_PID=$!
+    trap on_int INT
+    set -m                                  # give the sim its own process group
     (
         cd "$SIM"
         source .venv/bin/activate
-        if [[ "$MODE" == "editor" ]]; then
-            echo "The 3D editor opens. Close its window after the [RACE] line appears."
-            exec elodin editor sim/main.py
-        else
-            exec elodin run sim/main.py
-        fi
-    ) > >(tee "$log") 2>&1 &
-    pid=$!
-    # Headless runs never exit on their own: stop after the [RACE] line (or 3 minutes).
-    for _ in $(seq 1 180); do
-        kill -0 "$pid" 2>/dev/null || break
-        if [[ "$MODE" == "headless" ]] && grep -q '\[RACE\]' "$log"; then
-            sleep 2; kill -INT "$pid" 2>/dev/null || true; break
-        fi
-        sleep 1
+        if [[ "$MODE" == "editor" ]]; then exec elodin editor sim/main.py
+        else exec elodin run sim/main.py; fi
+    ) < /dev/null > "$LOG" 2>&1 &
+    SIM_PID=$!
+    set +m
+
+    race_at=""; reason=""; deadline=$((SECONDS + 180))
+    while :; do
+        if (( INTS > 0 )); then reason="interrupted"; break; fi
+        if ! kill -0 "$SIM_PID" 2>/dev/null; then reason="exited"; break; fi
+        if [[ -z "$race_at" ]] && grep -q '\[RACE\]' "$LOG"; then race_at=$SECONDS; fi
+        if [[ -n "$race_at" ]] && (( SECONDS - race_at >= grace )); then reason="finished"; break; fi
+        if (( SECONDS >= deadline )); then reason="timeout"; break; fi
+        sleep 0.5 || true
     done
-    if [[ "$MODE" == "headless" ]] && kill -0 "$pid" 2>/dev/null; then kill -INT "$pid" 2>/dev/null || true; fi
-    wait "$pid" 2>/dev/null || true
-    # Stop anything this run started that is still alive (render-server, sim, Betaflight SITL).
-    sleep 2
-    leftover="$(comm -13 <(echo "$pids_before") <(sim_pids))"
-    if [[ -n "$leftover" ]]; then
-        kill -INT $leftover 2>/dev/null || true; sleep 3
-        leftover="$(comm -13 <(echo "$pids_before") <(sim_pids))"
-        [[ -n "$leftover" ]] && { kill -9 $leftover 2>/dev/null || true; }
+    if (( INTS > 0 )); then reason="interrupted"; fi
+    [[ "$reason" == "finished" ]] && echo "Race finished; stopping the simulator..."
+    stop_sim
+    stop_tail
+    trap - INT
+
+    echo
+    race_line="$(grep '\[RACE\]' "$LOG" || true)"
+    if [[ "$reason" == "timeout" ]]; then
+        echo "No [RACE] line after 3 minutes: stopped the simulator. Nothing was imported." >&2
+        exit 1
     fi
-    grep '\[RACE\]' "$log" || echo "(no [RACE] line: the race may not have finished)"
-    rm -f "$log"
+    if [[ -z "$race_line" ]]; then
+        echo "The simulator stopped ($reason) before the race finished (no [RACE] line). Nothing was imported." >&2
+        exit 1
+    fi
+    echo "$race_line"
 else
     step "2/5 Skipping the race (--skip-race)"
 fi
