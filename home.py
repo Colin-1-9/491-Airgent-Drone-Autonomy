@@ -1,6 +1,21 @@
 import sys
 import random
+from pathlib import Path
 from PySide6 import QtCore, QtWidgets, QtGui
+
+sys.path.insert(0, str(Path(__file__).parent / "scripts")) # Lets us import files from the scripts folder
+from telemetry_collector import FakeSource
+
+
+class TelemetryThread(QtCore.QThread):
+    """Collects telemetry in the background so the window doesn't freeze."""
+    newSample = QtCore.Signal(object)
+
+    def run(self):
+        for sample in FakeSource().samples(hz=5, seconds=600): # Stops by itself after 10 minutes
+            if self.isInterruptionRequested():
+                break
+            self.newSample.emit(sample)
 
 
 class HomeWidget(QtWidgets.QWidget):
@@ -45,6 +60,19 @@ class HomeWidget(QtWidgets.QWidget):
         
         flightTabLayout.addWidget(flightLabel) 
 
+        self.telemetryText = QtWidgets.QLabel("Press Start to see telemetry", alignment=QtCore.Qt.AlignCenter)
+        self.telemetryText.setProperty("type", "basicText")
+        flightTabLayout.addWidget(self.telemetryText)
+
+        self.telemetryButton = QtWidgets.QPushButton("Start")
+        flightTabLayout.addWidget(self.telemetryButton)
+
+        self.telemetryThread = TelemetryThread()
+        self.telemetryThread.newSample.connect(self.showSample)
+        self.telemetryThread.started.connect(lambda: self.telemetryButton.setText("Stop"))
+        self.telemetryThread.finished.connect(lambda: self.telemetryButton.setText("Start"))
+        self.telemetryButton.clicked.connect(self.toggleTelemetry)
+
         tabs.addTab(flightTab, "Flight") 
 
         # Settings Tab ---------------------------------
@@ -71,6 +99,29 @@ class HomeWidget(QtWidgets.QWidget):
     @QtCore.Slot()
     def magic(self):
         self.text.setText(random.choice(self.hello))
+
+    @QtCore.Slot()
+    def toggleTelemetry(self):
+        if self.telemetryThread.isRunning():
+            self.telemetryThread.requestInterruption()
+        else:
+            self.telemetryThread.start()
+
+    @QtCore.Slot(object)
+    def showSample(self, s):
+        self.telemetryText.setText(
+            f"Altitude: {s.altitude} m\n"
+            f"Position (N, E, D): {s.position} m\n"
+            f"Velocity (N, E, D): {s.velocity} m/s\n"
+            f"Orientation (roll, pitch, yaw): {s.attitude} deg\n"
+            f"Battery: {s.battery} %\n"
+            f"Mode: {s.flight_mode}   Armed: {s.armed}   Data: {s.validity}"
+        )
+
+    def closeEvent(self, event): # Stops the background thread when the window closes
+        self.telemetryThread.requestInterruption()
+        self.telemetryThread.wait()
+        super().closeEvent(event)
 
 if __name__ == "__main__":
     app = QtWidgets.QApplication([])
